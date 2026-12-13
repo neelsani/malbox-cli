@@ -27,8 +27,8 @@ Asks for your API key (input hidden) and saves it, with --api if given, to
 <user config dir>/malbox/config.json, readable only by you (0600). The key
 is checked against the server first (GET /v1/auth/me) unless --no-verify.
 
-API keys look like mbx_<12 hex>_<secret>. Ask the operator for one; you
-can list and revoke your keys on the web UI's account page.
+API keys look like mbx_<12 hex>_<secret>. Make one on the web UI's account
+page, where you can also list and revoke your keys.
 
 MALBOX_API_KEY and MALBOX_API override the file; MALBOX_CONFIG moves it.`,
 		Example: `  malbox init
