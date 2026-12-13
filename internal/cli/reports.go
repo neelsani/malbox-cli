@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -319,6 +320,11 @@ keep their name.`,
 				}
 			}
 			name := sha + ".bin"
+			if art.Kind == "memory-dump" && a.zstdArtifact(ctx, c, id, sha) {
+				// The node stores full memory dumps zstd-compressed.
+				name += ".zst"
+			}
+			inZip := name
 			if !live {
 				name = defaultArtifactName(art)
 			}
@@ -366,7 +372,7 @@ keep their name.`,
 				mode = 0o600
 			}
 			if zipIt {
-				err = writeZip(tmp, dest, sha+".bin", password, mode)
+				err = writeZip(tmp, dest, inZip, password, mode)
 			} else {
 				err = moveFile(tmp, dest, mode)
 			}
@@ -391,6 +397,22 @@ keep their name.`,
 	f.StringVar(&password, "zip-password", "", `the zip's password (default "infected")`)
 	f.BoolVar(&force, "force", false, "overwrite an existing file")
 	return cmd
+}
+
+// zstdArtifact reports whether an artifact's bytes are a zstd stream,
+// from its first four: memory dumps are stored compressed since
+// December 2026, as memory.raw.zst, and raw before.
+func (a *app) zstdArtifact(ctx context.Context, c *api.Client, id, sha string) bool {
+	body, _, err := c.OpenArtifact(ctx, id, sha)
+	if err != nil {
+		return false
+	}
+	defer body.Close()
+	head := make([]byte, 4)
+	if _, err := io.ReadFull(body, head); err != nil {
+		return false
+	}
+	return bytes.Equal(head, []byte{0x28, 0xb5, 0x2f, 0xfd})
 }
 
 func defaultArtifactName(a *api.Artifact) string {
