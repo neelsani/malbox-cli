@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: nixos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Attic cache
+        uses: ryanccn/attic-action@v0
+        with:
+          endpoint: ${{ secrets.ATTIC_ENDPOINT }}
+          cache: ${{ secrets.ATTIC_CACHE }}
+          token: ${{ secrets.ATTIC_TOKEN }}
+      # The package runs `go test ./...`; checks.lint runs gofmt and go vet.
+      - name: flake check
+        run: nix flake check --print-build-logs --max-jobs 1 --cores 4
+      - name: race tests
+        run: nix develop -c go test -race ./...
+      # Every release target still builds (nothing is published here).
+      - name: cross builds
+        run: nix develop -c goreleaser build --snapshot --clean
