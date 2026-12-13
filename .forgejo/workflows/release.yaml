@@ -1,0 +1,28 @@
+name: release
+
+# A v* tag builds every target with goreleaser and publishes a release on
+# git.neels.dev with the archives and SHA256SUMS. (The GitHub mirror gets the
+# tag, not the release.)
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: nixos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # goreleaser reads the tags for the version
+      - name: Setup Attic cache
+        uses: ryanccn/attic-action@v0
+        with:
+          endpoint: ${{ secrets.ATTIC_ENDPOINT }}
+          cache: ${{ secrets.ATTIC_CACHE }}
+          token: ${{ secrets.ATTIC_TOKEN }}
+      - name: test
+        run: nix flake check --print-build-logs --max-jobs 1 --cores 4
+      - name: goreleaser
+        env:
+          GITEA_TOKEN: ${{ github.token }}
+        run: nix develop -c goreleaser release --clean

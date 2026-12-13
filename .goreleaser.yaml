@@ -1,6 +1,6 @@
-# Release builds for malbox. Nothing is published from here: `goreleaser
-# release --snapshot --clean` (or `goreleaser build --snapshot --clean`)
-# writes the archives to dist/.
+# Release builds for malbox. A v* tag runs .forgejo/workflows/release.yaml,
+# which publishes the archives to a release on git.neels.dev. Locally,
+# `goreleaser release --snapshot --clean` writes them to dist/ only.
 version: 2
 project_name: malbox
 
@@ -25,5 +25,11 @@ archives:
 checksum:
   name_template: SHA256SUMS
 
+gitea_urls:
+  api: https://git.neels.dev/api/v1
+  download: https://git.neels.dev
+
 release:
-  disable: true
+  gitea:
+    owner: neelsani
+    name: malbox-cli

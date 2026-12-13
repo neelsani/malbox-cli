@@ -28,8 +28,9 @@ With Go (1.26 or newer):
 go install git.neels.dev/neelsani/malbox-cli/cmd/malbox@latest
 ```
 
-Release binaries for Linux, macOS and Windows on amd64 and arm64 will come later. The
-`.goreleaser.yaml` builds them locally with `goreleaser release --snapshot --clean`.
+Prebuilt binaries for Linux, macOS and Windows on amd64 and arm64, with a
+`SHA256SUMS` file, are on the [releases page](https://git.neels.dev/neelsani/malbox-cli/releases).
+Every `v*` tag publishes one through Forgejo Actions (`.forgejo/workflows/release.yaml`).
 
 ## Setup
 
