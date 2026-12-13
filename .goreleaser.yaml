@@ -1,0 +1,29 @@
+# Release builds for malbox. Nothing is published from here: `goreleaser
+# release --snapshot --clean` (or `goreleaser build --snapshot --clean`)
+# writes the archives to dist/.
+version: 2
+project_name: malbox
+
+builds:
+  - id: malbox
+    main: ./cmd/malbox
+    binary: malbox
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X git.neels.dev/neelsani/malbox-cli/internal/cli.Version={{.Version}}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: [LICENSE, NOTICE, README.md]
+
+checksum:
+  name_template: SHA256SUMS
+
+release:
+  disable: true
