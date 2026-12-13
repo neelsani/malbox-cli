@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,13 @@ type opts struct {
 	sleeps *[]time.Duration
 	// opened records the URLs the browser opener got.
 	opened *[]string
+	// browser, when set, also gets each URL the opener got, and its
+	// error is the opener's.
+	browser func(u string) error
+	// listen replaces login's listener for the browser's callback.
+	listen func(network, addr string) (net.Listener, error)
+	// loopbackTimeout is login's wait for the browser (default 5s).
+	loopbackTimeout time.Duration
 }
 
 type result struct {
@@ -59,7 +67,13 @@ func run(t *testing.T, f *fake.Server, o opts, args ...string) result {
 			return nil
 		}
 		*o.opened = append(*o.opened, u)
+		if o.browser != nil {
+			return o.browser(u)
+		}
 		return nil
+	}
+	if o.loopbackTimeout == 0 {
+		o.loopbackTimeout = 5 * time.Second
 	}
 	code := cli.Run(context.Background(), args, cli.Env{
 		Stdin:       strings.NewReader(o.stdin),
@@ -71,6 +85,9 @@ func run(t *testing.T, f *fake.Server, o opts, args ...string) result {
 		StderrTTY:   o.tty,
 		Sleep:       sleep,
 		OpenBrowser: open,
+		Listen:      o.listen,
+
+		LoopbackTimeout: o.loopbackTimeout,
 	})
 	return result{code, out.String(), errb.String()}
 }

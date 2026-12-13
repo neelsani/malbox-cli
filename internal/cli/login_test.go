@@ -43,7 +43,7 @@ func TestLoginSavesKey(t *testing.T) {
 	// a stale key in the environment: login must not send it
 	env["MALBOX_API_KEY"] = "mbx_ffffffffffff_bm90LXRoZS1rZXktYXQtYWxsLW5vdC10aGUta2V5LWF0LWFs"
 	var opened []string
-	r := run(t, f, opts{tty: true, env: env, opened: &opened}, "login", "--api", f.API.URL)
+	r := run(t, f, opts{tty: true, env: env, opened: &opened}, "login", "--device", "--api", f.API.URL)
 	if r.code != 0 {
 		t.Fatalf("exit %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
@@ -101,7 +101,7 @@ func TestLoginDenied(t *testing.T) {
 	defer f.Close()
 	f.DeviceAnswers = []string{"pending", "deny"}
 	cfg, env := loginEnv(t)
-	r := run(t, f, opts{env: env, opened: new([]string)}, "login")
+	r := run(t, f, opts{env: env, opened: new([]string)}, "login", "--device")
 	if r.code != cli.ExitError || !strings.Contains(r.stderr, "denied") {
 		t.Fatalf("exit %d\n%s", r.code, r.stderr)
 	}
@@ -114,7 +114,7 @@ func TestLoginExpired(t *testing.T) {
 		defer f.Close()
 		f.DeviceAnswers = []string{"pending", "expired"}
 		cfg, env := loginEnv(t)
-		r := run(t, f, opts{env: env, opened: new([]string)}, "login")
+		r := run(t, f, opts{env: env, opened: new([]string)}, "login", "--device")
 		if r.code != cli.ExitError || !strings.Contains(r.stderr, "expired") || !strings.Contains(r.stderr, "malbox login") {
 			t.Fatalf("exit %d\n%s", r.code, r.stderr)
 		}
@@ -126,7 +126,7 @@ func TestLoginExpired(t *testing.T) {
 		f.DeviceAnswers = []string{"pending"}
 		f.DeviceExpiresIn = 12
 		cfg, env := loginEnv(t)
-		r := run(t, f, opts{env: env, opened: new([]string)}, "login")
+		r := run(t, f, opts{env: env, opened: new([]string)}, "login", "--device")
 		if r.code != cli.ExitError || !strings.Contains(r.stderr, "expired") {
 			t.Fatalf("exit %d\n%s", r.code, r.stderr)
 		}
@@ -140,7 +140,7 @@ func TestLoginExpired(t *testing.T) {
 		f := fake.New()
 		defer f.Close()
 		_, env := loginEnv(t)
-		if r := run(t, f, opts{env: env, opened: new([]string)}, "login"); r.code != 0 {
+		if r := run(t, f, opts{env: env, opened: new([]string)}, "login", "--device"); r.code != 0 {
 			t.Fatalf("exit %d\n%s", r.code, r.stderr)
 		}
 		// the fake refuses a second delivery of the same code
@@ -176,7 +176,7 @@ func TestLoginSlowDown(t *testing.T) {
 			f.DeviceSlowDownInterval = tc.interval
 			_, env := loginEnv(t)
 			var sleeps []time.Duration
-			r := run(t, f, opts{env: env, opened: new([]string), sleeps: &sleeps}, "login")
+			r := run(t, f, opts{env: env, opened: new([]string), sleeps: &sleeps}, "login", "--device")
 			if r.code != 0 {
 				t.Fatalf("exit %d\n%s", r.code, r.stderr)
 			}
@@ -221,7 +221,7 @@ func TestLoginCrossOriginNotOpened(t *testing.T) {
 	f.DeviceVerificationComplete = "https://malbox.example.net/device?code=" + fake.UserCode
 	_, env := loginEnv(t)
 	var opened []string
-	r := run(t, f, opts{env: env, opened: &opened}, "login")
+	r := run(t, f, opts{env: env, opened: &opened}, "login", "--device")
 	if r.code != 0 {
 		t.Fatalf("exit %d\n%s", r.code, r.stderr)
 	}
@@ -237,7 +237,7 @@ func TestLoginNeverPrintsKey(t *testing.T) {
 	for _, mode := range [][]string{{}, {"--json"}, {"-v"}, {"--format", "jsonl", "-v"}} {
 		f := fake.New()
 		_, env := loginEnv(t)
-		r := run(t, f, opts{tty: true, env: env, opened: new([]string)}, append([]string{"login"}, mode...)...)
+		r := run(t, f, opts{tty: true, env: env, opened: new([]string)}, append([]string{"login", "--device"}, mode...)...)
 		f.Close()
 		if r.code != 0 {
 			t.Fatalf("%v: exit %d\n%s", mode, r.code, r.stderr)

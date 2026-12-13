@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -52,6 +54,12 @@ type Env struct {
 	// OpenBrowser opens a URL in the user's browser ('malbox login');
 	// nil never opens one, and login prints the URL instead.
 	OpenBrowser func(url string) error
+	// Listen opens the local listener the browser comes back to ('malbox
+	// login'); nil is net.Listen.
+	Listen func(network, addr string) (net.Listener, error)
+	// LoopbackTimeout is how long 'malbox login' waits for the browser
+	// before falling back to a one-time code; 0 is 2 minutes.
+	LoopbackTimeout time.Duration
 }
 
 type app struct {
@@ -64,6 +72,10 @@ type app struct {
 
 	resolved *config.Resolved
 	client   *api.Client
+
+	// errMu serializes stderr: the login callback logs from its own
+	// goroutine.
+	errMu sync.Mutex
 }
 
 // exitError carries an exit code.
@@ -276,7 +288,7 @@ func (a *app) newClient(base, key string) (*api.Client, error) {
 	}
 	if a.verb {
 		c.Log = func(format string, args ...any) {
-			fmt.Fprintln(a.env.Stderr, a.redact(fmt.Sprintf(format, args...)))
+			a.errf("%s", a.redact(fmt.Sprintf(format, args...)))
 		}
 	}
 	return c, nil
@@ -309,6 +321,8 @@ func (a *app) sleep(ctx context.Context, d time.Duration) error {
 }
 
 func (a *app) errf(format string, args ...any) {
+	a.errMu.Lock()
+	defer a.errMu.Unlock()
 	fmt.Fprintf(a.env.Stderr, format+"\n", args...)
 }
 

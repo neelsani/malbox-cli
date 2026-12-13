@@ -30,9 +30,13 @@ func OpenBrowser(u string) error {
 	return nil
 }
 
-// hasDisplay reports whether a browser could show up: always on macOS and
-// Windows, elsewhere only under X11 or Wayland.
+// hasDisplay reports whether a browser could show up: never over SSH,
+// otherwise always on macOS and Windows, elsewhere only under X11 or
+// Wayland.
 func hasDisplay(goos string, getenv func(string) string) bool {
+	if getenv("SSH_CONNECTION") != "" || getenv("SSH_TTY") != "" {
+		return false
+	}
 	switch goos {
 	case "darwin", "windows":
 		return true
