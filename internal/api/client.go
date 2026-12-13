@@ -191,6 +191,9 @@ type Request struct {
 	// Idempotent requests are also retried on 502/503/504 and network
 	// errors. Every request is retried on a plain 429.
 	Idempotent bool
+	// Once requests are never retried, not even on a 429: sending them
+	// twice does harm (a single-use code).
+	Once bool
 }
 
 // Do sends an API request, retrying 429s (honouring Retry-After) and, for
@@ -231,7 +234,7 @@ func (c *Client) Do(ctx context.Context, r Request) (*http.Response, error) {
 		if err != nil {
 			err = c.scrub(err)
 			c.logf("<- %s %s: %v", r.Method, r.Path, err)
-			if r.Idempotent && attempt < c.MaxRetries && ctx.Err() == nil {
+			if r.Idempotent && !r.Once && attempt < c.MaxRetries && ctx.Err() == nil {
 				if werr := c.Sleep(ctx, backoff(attempt)); werr != nil {
 					return nil, werr
 				}
@@ -254,7 +257,7 @@ func (c *Client) Do(ctx context.Context, r Request) (*http.Response, error) {
 		case r.Idempotent && (resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504):
 			retry = true
 		}
-		if !retry || attempt >= c.MaxRetries {
+		if !retry || r.Once || attempt >= c.MaxRetries {
 			return nil, apiErr
 		}
 		if wait <= 0 {

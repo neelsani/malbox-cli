@@ -125,3 +125,58 @@ func (c *Client) RevokeSelf(ctx context.Context) (*RevokedKey, error) {
 func (c *Client) Plaintext() bool {
 	return c.base.Scheme == "http" && !isLoopback(c.base.Hostname())
 }
+
+// The authorization code exchange's error codes (RFC 6749 §5.2).
+const (
+	GrantInvalid        = "invalid_grant"
+	GrantInvalidRequest = "invalid_request"
+)
+
+// GrantError is a 400 from POST /v1/device/authorize/token: the code is
+// bad, expired or used, or the verifier or redirect_uri don't match
+// (GrantInvalid), or the request is malformed (GrantInvalidRequest).
+type GrantError struct {
+	Code        string
+	Description string
+	Err         *Error
+}
+
+func (e *GrantError) Error() string {
+	if e.Description != "" {
+		return e.Code + ": " + e.Description
+	}
+	return e.Code
+}
+
+func (e *GrantError) Unwrap() error { return e.Err }
+
+// ExchangeAuthorizationCode is POST /v1/device/authorize/token: it trades
+// the code a loopback redirect brought back, with the PKCE verifier and
+// the same redirect_uri, for a new API key. It needs no key and is sent
+// exactly once: the code is single-use, and replaying it revokes the key
+// it minted. A refusal is a *GrantError.
+func (c *Client) ExchangeAuthorizationCode(ctx context.Context, code, verifier, redirectURI string) (*DeviceGrant, error) {
+	var out DeviceGrant
+	body := map[string]string{"code": code, "code_verifier": verifier, "redirect_uri": redirectURI}
+	err := c.JSON(ctx, Request{Method: http.MethodPost, Path: "/v1/device/authorize/token", Body: body, Once: true}, &out)
+	var e *Error
+	if errors.As(err, &e) && e.Status == http.StatusBadRequest {
+		var b struct {
+			Error       string `json:"error"`
+			Code        string `json:"code"`
+			Description string `json:"error_description"`
+		}
+		_ = json.Unmarshal(e.Body, &b)
+		code := b.Code
+		if code == "" {
+			code = b.Error
+		}
+		if code == GrantInvalid || code == GrantInvalidRequest {
+			return nil, &GrantError{Code: code, Description: b.Description, Err: e}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
