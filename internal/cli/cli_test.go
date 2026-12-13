@@ -215,7 +215,7 @@ func TestSubmitWithoutKey(t *testing.T) {
 	if r.code != cli.ExitError {
 		t.Fatalf("exit %d", r.code)
 	}
-	if !strings.Contains(r.stderr, "Turnstile") || !strings.Contains(r.stderr, "malbox init") {
+	if !strings.Contains(r.stderr, "Turnstile") || !strings.Contains(r.stderr, "malbox login") {
 		t.Fatalf("unhelpful error: %s", r.stderr)
 	}
 	if len(f.All()) != 0 {

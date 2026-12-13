@@ -143,13 +143,13 @@ func hint(err error, a *app) string {
 	}
 	switch {
 	case e.Status == http.StatusUnauthorized && a.client != nil && a.client.HasKey():
-		return "the API key is invalid or revoked; run 'malbox init' with a new one"
+		return "the API key is invalid or revoked; run 'malbox login' (or 'malbox init' with a new key)"
 	case e.Status == http.StatusUnauthorized:
-		return "this needs an API key: run 'malbox init' (or set MALBOX_API_KEY)"
+		return "this needs an API key: run 'malbox login' (or 'malbox init', or set MALBOX_API_KEY)"
 	case e.Status == http.StatusNotFound && e.Path == "/v1/device/code":
 		return "this server has no browser sign-in; paste a key from the web UI's account page with 'malbox init'"
 	case e.Status == http.StatusForbidden && strings.Contains(strings.ToLower(e.Message), "turnstile"):
-		return "anonymous submissions need a browser challenge (Turnstile); submit with an API key: 'malbox init'"
+		return "anonymous submissions need a browser challenge (Turnstile); submit with an API key: 'malbox login'"
 	}
 	return ""
 }
@@ -172,7 +172,8 @@ func (a *app) root() *cobra.Command {
 follows their analyses live, and reads reports, indicators and artifacts.
 
 Reading public reports and searching works without an API key. Submitting
-needs one: run 'malbox init'. MALBOX_API_KEY and MALBOX_API override the
+needs one: run 'malbox login' to sign in with your browser, or paste a key
+with 'malbox init' (e.g. for CI). MALBOX_API_KEY and MALBOX_API override the
 stored settings.
 
 Output is a table on a terminal and JSON when piped; --json and
@@ -288,7 +289,7 @@ func (a *app) keyed(what string) (*api.Client, error) {
 		return nil, err
 	}
 	if !c.HasKey() {
-		return nil, fmt.Errorf("%s needs an API key. Anonymous submissions must pass a Turnstile browser challenge, which a command line can't; an API key skips it. Run 'malbox init' (or set MALBOX_API_KEY)", what)
+		return nil, fmt.Errorf("%s needs an API key. Anonymous submissions must pass a Turnstile browser challenge, which a command line can't; an API key skips it. Run 'malbox login' (or 'malbox init', or set MALBOX_API_KEY)", what)
 	}
 	return c, nil
 }

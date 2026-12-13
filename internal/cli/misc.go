@@ -19,8 +19,11 @@ func (a *app) initCmd() *cobra.Command {
 	var keyStdin, noVerify bool
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Store your API key (and API origin) in the config file",
-		Long: `Asks for your API key (input hidden) and saves it, with --api if given, to
+		Short: "Store a pasted API key (and API origin) in the config file",
+		Long: `Run 'malbox login' to sign in with the browser, or paste a key here, e.g.
+for CI or a machine without a browser.
+
+Asks for your API key (input hidden) and saves it, with --api if given, to
 <user config dir>/malbox/config.json, readable only by you (0600). The key
 is checked against the server first (GET /v1/auth/me) unless --no-verify.
 
@@ -118,7 +121,7 @@ func (a *app) whoamiCmd() *cobra.Command {
 			}
 			r, _ := a.settings()
 			if !c.HasKey() {
-				return errors.New("no API key: run 'malbox init' or set MALBOX_API_KEY")
+				return errors.New("no API key: run 'malbox login' (or 'malbox init', or set MALBOX_API_KEY)")
 			}
 			me, err := c.Me(cmd.Context())
 			if err != nil {
@@ -237,7 +240,7 @@ func (a *app) configCmd() *cobra.Command {
 			}
 			tw := a.table()
 			fmt.Fprintf(tw, "api\t%s (%s)\n", c.Base(), r.APISource)
-			key := "none (reads only; 'malbox init' to submit)"
+			key := "none (reads only; 'malbox login' to submit)"
 			if c.HasKey() {
 				key = c.KeyPrefix() + "… (" + string(r.KeySource) + ")"
 			}
