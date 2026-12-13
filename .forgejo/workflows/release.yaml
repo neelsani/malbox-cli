@@ -22,7 +22,9 @@ jobs:
           token: ${{ secrets.ATTIC_TOKEN }}
       - name: test
         run: nix flake check --print-build-logs --max-jobs 1 --cores 4
+      # The runner also sets GITHUB_TOKEN (the same token), and goreleaser
+      # refuses to run with two; it publishes to Forgejo with GITEA_TOKEN.
       - name: goreleaser
         env:
           GITEA_TOKEN: ${{ github.token }}
-        run: nix develop -c goreleaser release --clean
+        run: env -u GITHUB_TOKEN nix develop -c goreleaser release --clean
