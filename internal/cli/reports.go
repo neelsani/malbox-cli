@@ -5,7 +5,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -472,18 +471,4 @@ func writeZip(src, dest, entry, password string, mode os.FileMode) error {
 		return err
 	}
 	return os.Chmod(dest, mode)
-}
-
-// sha256File hashes a file.
-func sha256File(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }

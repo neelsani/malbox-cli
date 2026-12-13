@@ -22,7 +22,8 @@ import (
 
 // MultipartThreshold: above this a file is uploaded in parts. No request
 // through Cloudflare may exceed its 100 MB body cap (the web UI's value).
-const MultipartThreshold = 80 << 20
+// A variable for tests.
+var MultipartThreshold int64 = 80 << 20
 
 // MaxSampleBytes is the server's sample cap.
 const MaxSampleBytes = 512 << 20
