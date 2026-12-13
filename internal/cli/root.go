@@ -49,6 +49,9 @@ type Env struct {
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Transport replaces the HTTP transport (tests).
 	Transport http.RoundTripper
+	// OpenBrowser opens a URL in the user's browser ('malbox login');
+	// nil never opens one, and login prints the URL instead.
+	OpenBrowser func(url string) error
 }
 
 type app struct {
@@ -143,6 +146,8 @@ func hint(err error, a *app) string {
 		return "the API key is invalid or revoked; run 'malbox init' with a new one"
 	case e.Status == http.StatusUnauthorized:
 		return "this needs an API key: run 'malbox init' (or set MALBOX_API_KEY)"
+	case e.Status == http.StatusNotFound && e.Path == "/v1/device/code":
+		return "this server has no browser sign-in; paste a key from the web UI's account page with 'malbox init'"
 	case e.Status == http.StatusForbidden && strings.Contains(strings.ToLower(e.Message), "turnstile"):
 		return "anonymous submissions need a browser challenge (Turnstile); submit with an API key: 'malbox init'"
 	}
@@ -194,7 +199,7 @@ cancelled, 6 timed out waiting.`,
 	pf.BoolVarP(&a.verb, "verbose", "v", false, "log requests to stderr (never the API key)")
 
 	root.AddCommand(
-		a.initCmd(), a.whoamiCmd(),
+		a.loginCmd(), a.logoutCmd(), a.initCmd(), a.whoamiCmd(),
 		a.submitCmd(), a.jobCmd(), a.waitCmd(), a.followCmd(),
 		a.reportCmd(), a.eventsCmd(), a.iocsCmd(), a.artifactsCmd(), a.downloadCmd(),
 		a.searchCmd(), a.mineCmd(), a.hashCmd(),
@@ -245,7 +250,18 @@ func (a *app) cl() (*api.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := api.New(r.API, r.APIKey)
+	c, err := a.newClient(r.API, r.APIKey)
+	if err != nil {
+		return nil, err
+	}
+	a.client = c
+	return c, nil
+}
+
+// newClient is a client for base and key with the app's transport,
+// sleep and request log.
+func (a *app) newClient(base, key string) (*api.Client, error) {
+	c, err := api.New(base, key)
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +278,6 @@ func (a *app) cl() (*api.Client, error) {
 			fmt.Fprintln(a.env.Stderr, a.redact(fmt.Sprintf(format, args...)))
 		}
 	}
-	a.client = c
 	return c, nil
 }
 

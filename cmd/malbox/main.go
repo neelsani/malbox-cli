@@ -18,13 +18,14 @@ func main() {
 	defer stop()
 	isTTY := func(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
 	code := cli.Run(ctx, os.Args[1:], cli.Env{
-		Stdin:     os.Stdin,
-		Stdout:    os.Stdout,
-		Stderr:    os.Stderr,
-		Getenv:    os.Getenv,
-		StdinTTY:  isTTY(os.Stdin),
-		StdoutTTY: isTTY(os.Stdout),
-		StderrTTY: isTTY(os.Stderr),
+		Stdin:       os.Stdin,
+		Stdout:      os.Stdout,
+		Stderr:      os.Stderr,
+		Getenv:      os.Getenv,
+		StdinTTY:    isTTY(os.Stdin),
+		StdoutTTY:   isTTY(os.Stdout),
+		StderrTTY:   isTTY(os.Stderr),
+		OpenBrowser: cli.OpenBrowser,
 		ReadSecret: func() (string, error) {
 			b, err := term.ReadPassword(int(os.Stdin.Fd()))
 			return string(b), err

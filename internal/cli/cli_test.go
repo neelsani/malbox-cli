@@ -25,6 +25,10 @@ type opts struct {
 	tty   bool
 	stdin string
 	env   map[string]string
+	// sleeps records the app's waits.
+	sleeps *[]time.Duration
+	// opened records the URLs the browser opener got.
+	opened *[]string
 }
 
 type result struct {
@@ -43,15 +47,30 @@ func run(t *testing.T, f *fake.Server, o opts, args ...string) result {
 		env[k] = v
 	}
 	var out, errb bytes.Buffer
+	sleep := func(ctx context.Context, d time.Duration) error {
+		if o.sleeps != nil {
+			*o.sleeps = append(*o.sleeps, d)
+		}
+		return ctx.Err()
+	}
+	open := func(u string) error {
+		if o.opened == nil {
+			t.Errorf("the browser opener ran for %s", u)
+			return nil
+		}
+		*o.opened = append(*o.opened, u)
+		return nil
+	}
 	code := cli.Run(context.Background(), args, cli.Env{
-		Stdin:     strings.NewReader(o.stdin),
-		Stdout:    &out,
-		Stderr:    &errb,
-		Getenv:    func(k string) string { return env[k] },
-		StdinTTY:  o.tty,
-		StdoutTTY: o.tty,
-		StderrTTY: o.tty,
-		Sleep:     func(ctx context.Context, d time.Duration) error { return ctx.Err() },
+		Stdin:       strings.NewReader(o.stdin),
+		Stdout:      &out,
+		Stderr:      &errb,
+		Getenv:      func(k string) string { return env[k] },
+		StdinTTY:    o.tty,
+		StdoutTTY:   o.tty,
+		StderrTTY:   o.tty,
+		Sleep:       sleep,
+		OpenBrowser: open,
 	})
 	return result{code, out.String(), errb.String()}
 }
