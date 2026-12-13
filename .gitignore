@@ -1,0 +1,4 @@
+/dist/
+/result*
+/malbox
+*.test
