@@ -41,17 +41,26 @@ a command line can't do. A key skips that challenge.
 Sign in with your browser:
 
 ```sh
-malbox login               # shows a one-time code, opens the sign-in page, saves a new key
-malbox login --no-browser  # prints the URL instead: open it on any device and enter the code
+malbox login               # opens the sign-in page; the browser hands the new key back
+malbox login --device      # signs in with a one-time code instead
+malbox login --no-browser  # one-time code, and prints the URL: open it on any device
 malbox whoami              # your user and the key's prefix, never the key
 malbox logout              # revokes the stored key on the server and removes it from the file
 ```
 
-`login` uses the OAuth device authorization flow (RFC 8628), like `gh auth login`. You
-approve the sign-in on the web UI, and the server issues an API key for this computer.
-The CLI opens the browser only for a page on the API's own origin, and doesn't try
-without a display (Linux or BSD without `DISPLAY` or `WAYLAND_DISPLAY`). `logout`
-revokes the stored key (`DELETE /v1/auth/key`) and removes it from the config file, and
+You approve the sign-in on the web UI, and the server issues an API key for this
+computer. By default `login` opens the web UI's sign-in page, and the browser comes back
+to a one-off local listener on `http://127.0.0.1:<port>/callback`, which trades the
+answer for the key (OAuth authorization code with PKCE, RFC 8252). The listener checks
+the `state` of each answer, exchanges the code once, and stops when it's done.
+
+`login` uses a one-time code instead (OAuth device authorization, RFC 8628, like
+`gh auth login`): it prints the code and a URL you open on any device. It does so with
+`--device`; with `--no-browser`, which doesn't open the URL either; without a display
+(over SSH, i.e. `SSH_CONNECTION` or `SSH_TTY` set, or on Linux or BSD without `DISPLAY`
+or `WAYLAND_DISPLAY`); and when the browser sign-in can't start (no local port, no
+browser) or no answer comes back within 2 minutes. The CLI opens the browser only for a
+page on the API's own origin. `logout` revokes the stored key (`DELETE /v1/auth/key`) and removes it from the config file, and
 keeps the API origin. If the server can't be reached, it still removes the key locally
 and tells you to revoke it on the web UI's account page. Neither command touches
 `MALBOX_API_KEY`.
@@ -102,7 +111,7 @@ keychain or password manager and pass it in through `MALBOX_API_KEY` or `--key-s
 | `profiles` | the guest profiles online nodes offer | `GET /v1/nodes` |
 | `config` | what the server offers, plus your local settings | `GET /v1/config` |
 | `whoami` | who the key signs in as | `GET /v1/auth/me` |
-| `login` | signs in with the browser and stores a new key | `POST /v1/device/code`, `POST /v1/device/token` (polling) |
+| `login` | signs in with the browser and stores a new key | `POST /v1/device/authorize/token`; with a one-time code `POST /v1/device/code`, `POST /v1/device/token` (polling) |
 | `logout` | revokes the stored key and removes it | `DELETE /v1/auth/key` |
 | `init`, `version`, `completion` | local commands | none |
 
@@ -328,7 +337,9 @@ fails, the rest still print and the command exits 1.
 - TLS verification is always on, and the CLI refuses an HTTPS-to-HTTP downgrade of
   storage URLs.
 - `login` opens only an http(s) sign-in page on the API's origin, and runs the
-  platform's opener directly, never through a shell.
+  platform's opener directly, never through a shell. Its callback listener binds to
+  127.0.0.1 only, ignores answers without the sign-in's `state`, and never shows the
+  key, the authorization code or the PKCE verifier.
 - The key never appears in output, errors or `--verbose` logs. The CLI shows only its
   `mbx_<12 hex>` prefix. `--verbose` logs methods, URLs (presigned signatures cut) and
   status codes, and never headers.
