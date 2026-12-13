@@ -475,6 +475,39 @@ func TestDownloadMalware(t *testing.T) {
 	}
 }
 
+// A full memory dump is stored zstd-compressed since the node compresses
+// it before upload; it is saved as <sha256>.bin.zst, so whoever opens it
+// knows to decompress it. A raw dump from before stays <sha256>.bin.
+func TestDownloadCompressedMemoryDump(t *testing.T) {
+	f := fake.New()
+	defer f.Close()
+	completedJob(f, "j1", "benign", 0)
+	zst := append([]byte{0x28, 0xb5, 0x2f, 0xfd}, []byte("pretend frame")...)
+	zsha := f.AddArtifact("j1", "memory-dump", "memory.raw.zst", zst)
+	rsha := f.AddArtifact("j1", "memory-dump", "memory.raw", []byte("ELF pretend core"))
+	dir := t.TempDir()
+	for sha, name := range map[string]string{zsha: zsha + ".bin.zst", rsha: rsha + ".bin"} {
+		r := run(t, f, opts{}, "download", "j1", sha, "-o", dir, "--yes")
+		if r.code != 0 {
+			t.Fatalf("exit %d: %s", r.code, r.stderr)
+		}
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("not saved as %s: %v", name, err)
+		}
+	}
+	if got := mustRead(t, filepath.Join(dir, zsha+".bin.zst")); !bytes.Equal(got, zst) {
+		t.Error("compressed dump's content differs")
+	}
+	// in a zip, the entry carries the extension too
+	r := run(t, f, opts{}, "download", "j1", zsha, "-o", filepath.Join(dir, "d.zip"), "--zip", "--yes")
+	if r.code != 0 {
+		t.Fatalf("zip: exit %d: %s", r.code, r.stderr)
+	}
+	if raw := mustRead(t, filepath.Join(dir, "d.zip")); !bytes.Contains(raw, []byte(zsha+".bin.zst")) {
+		t.Error("zip entry not named .bin.zst")
+	}
+}
+
 func TestDownloadReportNoPrompt(t *testing.T) {
 	f := fake.New()
 	defer f.Close()
