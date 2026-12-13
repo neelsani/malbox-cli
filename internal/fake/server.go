@@ -76,14 +76,45 @@ type Server struct {
 	// PartSize of multipart uploads.
 	PartSize int64
 	nextID   int
+
+	// Device sign-in (POST /v1/device/code, /v1/device/token).
+	//
+	// DeviceAnswers scripts the token polls: "pending", "slow_down",
+	// "approve", "deny" or "expired", in order; the last one repeats, and
+	// an empty script approves at once. An approved code's key (Key) is
+	// delivered once: later polls get expired_token.
+	DeviceAnswers []string
+	// DeviceExpiresIn and DeviceInterval are the code's expires_in and
+	// interval in seconds (default 600 and 5).
+	DeviceExpiresIn, DeviceInterval int
+	// DeviceSlowDownInterval is the "interval" a slow_down answer carries:
+	// 0 sends the code's grown interval (5s more each time), -1 none.
+	DeviceSlowDownInterval int
+	// DeviceVerificationComplete replaces verification_uri_complete.
+	DeviceVerificationComplete string
+	// DevicePolls is when each token poll arrived.
+	DevicePolls []time.Time
+	devices     map[string]*device
+	// Revoked: DELETE /v1/auth/key revoked Key; it is refused from then on.
+	Revoked bool
 }
+
+type device struct {
+	issued    time.Time
+	interval  int
+	polls     int
+	delivered bool
+}
+
+// UserCode is the fake's device sign-in code.
+const UserCode = "ABCD-EFGH"
 
 // New starts a fake.
 func New() *Server {
 	s := &Server{
 		Jobs: map[string]*Job{}, Objects: map[string][]byte{}, parts: map[string]map[int][]byte{},
 		Events: map[string][]map[string]any{}, Arts: map[string][]map[string]any{}, PartSize: 5 << 20,
-		HideFromHead: map[string]bool{},
+		HideFromHead: map[string]bool{}, devices: map[string]*device{},
 	}
 	s.API = httptest.NewServer(http.HandlerFunc(s.serveAPI))
 	s.S3 = httptest.NewServer(http.HandlerFunc(s.serveS3))
@@ -178,7 +209,10 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 	if h := r.Header.Get("Authorization"); h != "" {
 		tok := strings.TrimPrefix(h, "Bearer ")
 		if strings.HasPrefix(tok, "mbx_") {
-			if tok != Key {
+			s.mu.Lock()
+			revoked := s.Revoked
+			s.mu.Unlock()
+			if tok != Key || revoked {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="malbox", error="invalid_token"`)
 				writeErr(w, 401, "invalid or revoked API key")
 				return
@@ -220,6 +254,19 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, map[string]any{"authenticated": true, "user": map[string]any{"id": 7, "github_login": "analyst", "name": "An Analyst"}})
+	case r.Method == "POST" && p == "/v1/device/code":
+		s.deviceCode(w, body)
+	case r.Method == "POST" && p == "/v1/device/token":
+		s.deviceToken(w, body)
+	case r.Method == "DELETE" && p == "/v1/auth/key":
+		if !user {
+			writeErr(w, 401, "sign in with the API key to revoke")
+			return
+		}
+		s.mu.Lock()
+		s.Revoked = true
+		s.mu.Unlock()
+		writeJSON(w, 200, map[string]any{"key": map[string]any{"id": 3, "prefix": Key[:len("mbx_")+12], "revoked_at": time.Now().UTC()}})
 	case r.Method == "GET" && p == "/v1/nodes":
 		writeJSON(w, 200, map[string]any{"nodes": []map[string]any{{"id": "n1", "address": "", "profiles": []string{"windows-10-22h2", "windows-11-23h2"}, "free_slots": 1, "max_slots": 2, "region": "home", "last_heartbeat": time.Now(), "first_seen": time.Now()}}})
 	case p == "/v1/jobs/presign" || p == "/v1/jobs/presign-multipart":
@@ -307,6 +354,97 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.S3.URL+"/malbox/"+key+"?X-Amz-Signature=deadbeef&X-Amz-Credential=AKIA", http.StatusFound)
 	default:
 		writeErr(w, 404, "no route "+r.Method+" "+p)
+	}
+}
+
+func (s *Server) deviceCode(w http.ResponseWriter, body []byte) {
+	var req struct {
+		ClientName string `json:"client_name"`
+		Hostname   string `json:"hostname"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil || req.ClientName == "" {
+		writeErr(w, 400, "client_name is required")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	exp, iv := s.DeviceExpiresIn, s.DeviceInterval
+	if exp == 0 {
+		exp = 600
+	}
+	if iv == 0 {
+		iv = 5
+	}
+	s.nextID++
+	code := fmt.Sprintf("dc-%d", s.nextID)
+	s.devices[code] = &device{issued: time.Now(), interval: iv}
+	complete := s.API.URL + "/device?code=" + UserCode
+	if s.DeviceVerificationComplete != "" {
+		complete = s.DeviceVerificationComplete
+	}
+	writeJSON(w, 200, map[string]any{
+		"device_code": code, "user_code": UserCode,
+		"verification_uri": s.API.URL + "/device", "verification_uri_complete": complete,
+		"expires_in": exp, "interval": iv,
+	})
+}
+
+func (s *Server) deviceToken(w http.ResponseWriter, body []byte) {
+	var req struct {
+		DeviceCode string `json:"device_code"`
+	}
+	_ = json.Unmarshal(body, &req)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.DevicePolls = append(s.DevicePolls, time.Now())
+	oauthErr := func(code, desc string, extra map[string]any) {
+		b := map[string]any{"error": code, "code": code, "error_description": desc}
+		for k, v := range extra {
+			b[k] = v
+		}
+		writeJSON(w, 400, b)
+	}
+	d := s.devices[req.DeviceCode]
+	if d == nil {
+		oauthErr("invalid_grant", "unknown device code", nil)
+		return
+	}
+	exp := s.DeviceExpiresIn
+	if exp == 0 {
+		exp = 600
+	}
+	if d.delivered || time.Since(d.issued) > time.Duration(exp)*time.Second {
+		oauthErr("expired_token", "the code expired or was already used", nil)
+		return
+	}
+	answer := "approve"
+	if n := len(s.DeviceAnswers); n > 0 {
+		answer = s.DeviceAnswers[min(d.polls, n-1)]
+	}
+	d.polls++
+	switch answer {
+	case "pending":
+		oauthErr("authorization_pending", "waiting for the user", nil)
+	case "slow_down":
+		d.interval += 5
+		extra := map[string]any{"interval": d.interval}
+		switch {
+		case s.DeviceSlowDownInterval < 0:
+			extra = nil
+		case s.DeviceSlowDownInterval > 0:
+			extra["interval"] = s.DeviceSlowDownInterval
+		}
+		oauthErr("slow_down", "polling too fast", extra)
+	case "deny":
+		oauthErr("access_denied", "the user denied the request", nil)
+	case "expired":
+		oauthErr("expired_token", "the code expired or was already used", nil)
+	default:
+		d.delivered = true
+		writeJSON(w, 200, map[string]any{
+			"api_key": Key, "key_prefix": Key[:len("mbx_")+12],
+			"user": map[string]any{"id": 7, "github_login": "analyst", "name": "An Analyst"},
+		})
 	}
 }
 
