@@ -95,6 +95,14 @@ type Server struct {
 	// DevicePolls is when each token poll arrived.
 	DevicePolls []time.Time
 	devices     map[string]*device
+
+	// Loopback sign-in (POST /v1/device/authorize/token). Tests play the
+	// browser: IssueAuthCode stands for the web UI's approval.
+	//
+	// AuthCodeTTL is how long an issued code lives (default 90s).
+	AuthCodeTTL time.Duration
+	authCodes   map[string]*authCode
+
 	// Revoked: DELETE /v1/auth/key revoked Key; it is refused from then on.
 	Revoked bool
 }
@@ -106,6 +114,12 @@ type device struct {
 	delivered bool
 }
 
+type authCode struct {
+	challenge, redirectURI string
+	issued                 time.Time
+	used, delivered        bool
+}
+
 // UserCode is the fake's device sign-in code.
 const UserCode = "ABCD-EFGH"
 
@@ -114,7 +128,7 @@ func New() *Server {
 	s := &Server{
 		Jobs: map[string]*Job{}, Objects: map[string][]byte{}, parts: map[string]map[int][]byte{},
 		Events: map[string][]map[string]any{}, Arts: map[string][]map[string]any{}, PartSize: 5 << 20,
-		HideFromHead: map[string]bool{}, devices: map[string]*device{},
+		HideFromHead: map[string]bool{}, devices: map[string]*device{}, authCodes: map[string]*authCode{},
 	}
 	s.API = httptest.NewServer(http.HandlerFunc(s.serveAPI))
 	s.S3 = httptest.NewServer(http.HandlerFunc(s.serveS3))
@@ -258,6 +272,8 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 		s.deviceCode(w, body)
 	case r.Method == "POST" && p == "/v1/device/token":
 		s.deviceToken(w, body)
+	case r.Method == "POST" && p == "/v1/device/authorize/token":
+		s.authorizeToken(w, body)
 	case r.Method == "DELETE" && p == "/v1/auth/key":
 		if !user {
 			writeErr(w, 401, "sign in with the API key to revoke")
@@ -441,6 +457,69 @@ func (s *Server) deviceToken(w http.ResponseWriter, body []byte) {
 		oauthErr("expired_token", "the code expired or was already used", nil)
 	default:
 		d.delivered = true
+		writeJSON(w, 200, map[string]any{
+			"api_key": Key, "key_prefix": Key[:len("mbx_")+12],
+			"user": map[string]any{"id": 7, "github_login": "analyst", "name": "An Analyst"},
+		})
+	}
+}
+
+// IssueAuthCode is the web UI approving a loopback sign-in: a single-use
+// authorization code bound to the S256 PKCE challenge and redirect_uri
+// from the browser URL.
+func (s *Server) IssueAuthCode(challenge, redirectURI string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nextID++
+	code := fmt.Sprintf("ac-%d-%s", s.nextID, strings.Repeat("z", 20))
+	s.authCodes[code] = &authCode{challenge: challenge, redirectURI: redirectURI, issued: time.Now()}
+	return code
+}
+
+// authorizeToken exchanges an authorization code (PKCE S256) for Key. A
+// code is single-use: a replay of a delivered code revokes Key.
+func (s *Server) authorizeToken(w http.ResponseWriter, body []byte) {
+	var req struct {
+		Code         string `json:"code"`
+		CodeVerifier string `json:"code_verifier"`
+		RedirectURI  string `json:"redirect_uri"`
+	}
+	oauthErr := func(code, desc string) {
+		writeJSON(w, 400, map[string]any{"error": code, "code": code, "error_description": desc})
+	}
+	if err := json.Unmarshal(body, &req); err != nil || req.Code == "" || req.CodeVerifier == "" || req.RedirectURI == "" {
+		oauthErr("invalid_request", "code, code_verifier and redirect_uri are required")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.authCodes[req.Code]
+	ttl := s.AuthCodeTTL
+	if ttl == 0 {
+		ttl = 90 * time.Second
+	}
+	switch {
+	case c == nil:
+		oauthErr("invalid_grant", "unknown authorization code")
+		return
+	case c.used:
+		if c.delivered {
+			s.Revoked = true
+		}
+		oauthErr("invalid_grant", "the authorization code was already used")
+		return
+	}
+	c.used = true
+	sum := sha256.Sum256([]byte(req.CodeVerifier))
+	switch {
+	case time.Since(c.issued) > ttl:
+		oauthErr("invalid_grant", "the authorization code expired")
+	case base64.RawURLEncoding.EncodeToString(sum[:]) != c.challenge:
+		oauthErr("invalid_grant", "code_verifier doesn't match the code_challenge")
+	case req.RedirectURI != c.redirectURI:
+		oauthErr("invalid_grant", "redirect_uri doesn't match")
+	default:
+		c.delivered = true
 		writeJSON(w, 200, map[string]any{
 			"api_key": Key, "key_prefix": Key[:len("mbx_")+12],
 			"user": map[string]any{"id": 7, "github_login": "analyst", "name": "An Analyst"},
