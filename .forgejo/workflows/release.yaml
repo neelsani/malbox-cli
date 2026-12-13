@@ -28,26 +28,3 @@ jobs:
         env:
           GITEA_TOKEN: ${{ github.token }}
         run: env -u GITHUB_TOKEN nix develop -c goreleaser release --clean
-      # The same release on the GitHub mirror. The mirror pushes the signed tag
-      # (sync on commit); wait for it rather than letting GitHub create its own,
-      # which would differ and make the next mirror push fail. Skipped until the
-      # GH_RELEASE_TOKEN secret exists (a fine-grained token for
-      # neelsani/malbox-cli only, Contents: read and write).
-      - name: GitHub mirror release
-        env:
-          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
-          TAG: ${{ github.ref_name }}
-          SHA: ${{ github.sha }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then echo "GH_RELEASE_TOKEN not set; skipping"; exit 0; fi
-          nix shell nixpkgs#gh nixpkgs#git -c bash -euo pipefail -c '
-            for i in $(seq 1 60); do
-              got=$(git ls-remote https://github.com/neelsani/malbox-cli.git "refs/tags/$TAG^{}" | cut -f1)
-              [ "$got" = "$SHA" ] && break
-              [ "$i" = 60 ] && { echo "tag $TAG never reached the GitHub mirror" >&2; exit 1; }
-              sleep 10
-            done
-            gh release create "$TAG" dist/*.tar.gz dist/*.zip dist/SHA256SUMS \
-              --repo neelsani/malbox-cli --verify-tag --title "$TAG" \
-              --notes "Mirror of https://git.neels.dev/neelsani/malbox-cli/releases/tag/$TAG (checksums in SHA256SUMS)."
-          '
