@@ -137,7 +137,7 @@ per Windows runnable inside (finalize-archive): at most 5 jobs, one of
 your daily bulk slots. The server tries --password first, then infected,
 malware, virus, password and no password.
 
-Submitting needs an API key ('malbox init'). "-" reads file paths from
+Submitting needs an API key ('malbox login'). "-" reads file paths from
 stdin, one per line.`,
 		Example: `  malbox submit sample.exe
   malbox submit -p windows-10-22h2 -n internet -t 5m -l campaign:x sample.exe --wait

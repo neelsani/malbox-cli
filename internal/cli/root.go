@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -49,6 +51,15 @@ type Env struct {
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Transport replaces the HTTP transport (tests).
 	Transport http.RoundTripper
+	// OpenBrowser opens a URL in the user's browser ('malbox login');
+	// nil never opens one, and login prints the URL instead.
+	OpenBrowser func(url string) error
+	// Listen opens the local listener the browser comes back to ('malbox
+	// login'); nil is net.Listen.
+	Listen func(network, addr string) (net.Listener, error)
+	// LoopbackTimeout is how long 'malbox login' waits for the browser
+	// before falling back to a one-time code; 0 is 2 minutes.
+	LoopbackTimeout time.Duration
 }
 
 type app struct {
@@ -61,6 +72,10 @@ type app struct {
 
 	resolved *config.Resolved
 	client   *api.Client
+
+	// errMu serializes stderr: the login callback logs from its own
+	// goroutine.
+	errMu sync.Mutex
 }
 
 // exitError carries an exit code.
@@ -140,11 +155,13 @@ func hint(err error, a *app) string {
 	}
 	switch {
 	case e.Status == http.StatusUnauthorized && a.client != nil && a.client.HasKey():
-		return "the API key is invalid or revoked; run 'malbox init' with a new one"
+		return "the API key is invalid or revoked; run 'malbox login' (or 'malbox init' with a new key)"
 	case e.Status == http.StatusUnauthorized:
-		return "this needs an API key: run 'malbox init' (or set MALBOX_API_KEY)"
+		return "this needs an API key: run 'malbox login' (or 'malbox init', or set MALBOX_API_KEY)"
+	case e.Status == http.StatusNotFound && e.Path == "/v1/device/code":
+		return "this server has no browser sign-in; paste a key from the web UI's account page with 'malbox init'"
 	case e.Status == http.StatusForbidden && strings.Contains(strings.ToLower(e.Message), "turnstile"):
-		return "anonymous submissions need a browser challenge (Turnstile); submit with an API key: 'malbox init'"
+		return "anonymous submissions need a browser challenge (Turnstile); submit with an API key: 'malbox login'"
 	}
 	return ""
 }
@@ -167,7 +184,8 @@ func (a *app) root() *cobra.Command {
 follows their analyses live, and reads reports, indicators and artifacts.
 
 Reading public reports and searching works without an API key. Submitting
-needs one: run 'malbox init'. MALBOX_API_KEY and MALBOX_API override the
+needs one: run 'malbox login' to sign in with your browser, or paste a key
+with 'malbox init' (e.g. for CI). MALBOX_API_KEY and MALBOX_API override the
 stored settings.
 
 Output is a table on a terminal and JSON when piped; --json and
@@ -194,7 +212,7 @@ cancelled, 6 timed out waiting.`,
 	pf.BoolVarP(&a.verb, "verbose", "v", false, "log requests to stderr (never the API key)")
 
 	root.AddCommand(
-		a.initCmd(), a.whoamiCmd(),
+		a.loginCmd(), a.logoutCmd(), a.initCmd(), a.whoamiCmd(),
 		a.submitCmd(), a.jobCmd(), a.waitCmd(), a.followCmd(),
 		a.reportCmd(), a.eventsCmd(), a.iocsCmd(), a.artifactsCmd(), a.downloadCmd(),
 		a.searchCmd(), a.mineCmd(), a.hashCmd(),
@@ -245,7 +263,18 @@ func (a *app) cl() (*api.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := api.New(r.API, r.APIKey)
+	c, err := a.newClient(r.API, r.APIKey)
+	if err != nil {
+		return nil, err
+	}
+	a.client = c
+	return c, nil
+}
+
+// newClient is a client for base and key with the app's transport,
+// sleep and request log.
+func (a *app) newClient(base, key string) (*api.Client, error) {
+	c, err := api.New(base, key)
 	if err != nil {
 		return nil, err
 	}
@@ -259,10 +288,9 @@ func (a *app) cl() (*api.Client, error) {
 	}
 	if a.verb {
 		c.Log = func(format string, args ...any) {
-			fmt.Fprintln(a.env.Stderr, a.redact(fmt.Sprintf(format, args...)))
+			a.errf("%s", a.redact(fmt.Sprintf(format, args...)))
 		}
 	}
-	a.client = c
 	return c, nil
 }
 
@@ -273,7 +301,7 @@ func (a *app) keyed(what string) (*api.Client, error) {
 		return nil, err
 	}
 	if !c.HasKey() {
-		return nil, fmt.Errorf("%s needs an API key. Anonymous submissions must pass a Turnstile browser challenge, which a command line can't; an API key skips it. Run 'malbox init' (or set MALBOX_API_KEY)", what)
+		return nil, fmt.Errorf("%s needs an API key. Anonymous submissions must pass a Turnstile browser challenge, which a command line can't; an API key skips it. Run 'malbox login' (or 'malbox init', or set MALBOX_API_KEY)", what)
 	}
 	return c, nil
 }
@@ -293,6 +321,8 @@ func (a *app) sleep(ctx context.Context, d time.Duration) error {
 }
 
 func (a *app) errf(format string, args ...any) {
+	a.errMu.Lock()
+	defer a.errMu.Unlock()
 	fmt.Fprintf(a.env.Stderr, format+"\n", args...)
 }
 

@@ -86,7 +86,7 @@ func (a *app) runSearch(cmd *cobra.Command, s *searchFlags, mine bool) error {
 	var c *api.Client
 	if mine {
 		if c, err = a.cl(); err == nil && !c.HasKey() {
-			return fmt.Errorf("'mine' lists your own jobs and needs an API key: run 'malbox init'")
+			return fmt.Errorf("'mine' lists your own jobs and needs an API key: run 'malbox login'")
 		}
 	} else {
 		c, err = a.cl()

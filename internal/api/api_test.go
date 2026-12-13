@@ -237,3 +237,46 @@ func TestStorageGetRetries(t *testing.T) {
 		t.Fatalf("%d waits, want 2", len(*waits))
 	}
 }
+
+func TestExchangeAuthorizationCode(t *testing.T) {
+	f := fake.New()
+	defer f.Close()
+	c, _ := client(t, f, "")
+	const verifier, redirect = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", "http://127.0.0.1:4242/callback"
+	code := f.IssueAuthCode("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", redirect)
+	g, err := c.ExchangeAuthorizationCode(context.Background(), code, verifier, redirect)
+	if err != nil || g.APIKey != fake.Key || g.User.GithubLogin != "analyst" {
+		t.Fatalf("grant %+v, err %v", g, err)
+	}
+	// used: a typed invalid_grant
+	_, err = c.ExchangeAuthorizationCode(context.Background(), code, verifier, redirect)
+	var ge *api.GrantError
+	if !errors.As(err, &ge) || ge.Code != api.GrantInvalid || !api.IsStatus(err, 400) {
+		t.Fatalf("replay: %v", err)
+	}
+	_, err = c.ExchangeAuthorizationCode(context.Background(), "", verifier, redirect)
+	if !errors.As(err, &ge) || ge.Code != api.GrantInvalidRequest {
+		t.Fatalf("no code: %v", err)
+	}
+}
+
+func TestExchangeAuthorizationCodeNeverRetried(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	c, err := api.New(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Sleep = func(context.Context, time.Duration) error { return nil }
+	if _, err := c.ExchangeAuthorizationCode(context.Background(), "c", "v", "http://127.0.0.1:1/callback"); !api.IsStatus(err, 429) {
+		t.Fatalf("err %v, want the 429", err)
+	}
+	if n != 1 {
+		t.Fatalf("%d exchanges, want 1", n)
+	}
+}
