@@ -218,6 +218,21 @@ func (c *Client) OpenArtifact(ctx context.Context, id, sha string) (io.ReadClose
 // storageGet fetches a presigned URL: never with the API key, whatever
 // its host.
 func (c *Client) storageGet(ctx context.Context, u *url.URL) (*http.Response, error) {
+	for attempt := 0; ; attempt++ {
+		resp, err := c.storageGetOnce(ctx, u)
+		var e *Error
+		transient := err != nil && ctx.Err() == nil && (!errors.As(err, &e) || e.Status >= 500)
+		if !transient || attempt >= min(c.MaxRetries, 3) {
+			return resp, err
+		}
+		c.logf("   storage: %v; retrying", err)
+		if werr := c.Sleep(ctx, backoff(attempt)); werr != nil {
+			return nil, werr
+		}
+	}
+}
+
+func (c *Client) storageGetOnce(ctx context.Context, u *url.URL) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, err

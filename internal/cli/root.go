@@ -115,7 +115,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		if h := hint(err, a); h != "" {
 			fmt.Fprintf(env.Stderr, "        %s\n", h)
 		}
-		if code == ExitUsage {
+		if code == ExitUsage && isCobraUsage(err) {
 			fmt.Fprintln(env.Stderr, "        run 'malbox --help' for usage")
 		}
 	}

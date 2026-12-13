@@ -221,3 +221,19 @@ func TestMatchKind(t *testing.T) {
 }
 
 func fmtS(format string, args ...any) string { return fmt.Sprintf(format, args...) }
+
+func TestStorageGetRetries(t *testing.T) {
+	f := fake.New()
+	defer f.Close()
+	f.AddJob(map[string]any{"id": "j1", "state": "completed", "kind": "file"})
+	sha := f.AddArtifact("j1", "static-report", "static-report.json", []byte(`{}`))
+	f.S3Fail = 2
+	c, waits := client(t, f, "")
+	var out map[string]any
+	if err := c.ArtifactJSON(context.Background(), "j1", sha, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(*waits) != 2 {
+		t.Fatalf("%d waits, want 2", len(*waits))
+	}
+}

@@ -71,6 +71,8 @@ type Server struct {
 	HideFromHead map[string]bool
 	// OnNewJob tunes each job a submission creates.
 	OnNewJob func(*Job)
+	// S3Fail answers this many storage GETs 530 (a tunnel hiccup).
+	S3Fail int
 	// PartSize of multipart uploads.
 	PartSize int64
 	nextID   int
@@ -600,6 +602,14 @@ func (s *Server) serveS3(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("ETag", `"whole"`)
 		w.WriteHeader(200)
 	case "GET":
+		s.mu.Lock()
+		if s.S3Fail > 0 {
+			s.S3Fail--
+			s.mu.Unlock()
+			http.Error(w, "error code: 1033", 530)
+			return
+		}
+		s.mu.Unlock()
 		b := s.object(key)
 		if b == nil {
 			http.Error(w, "<Error><Message>NoSuchKey</Message></Error>", 404)
