@@ -137,11 +137,15 @@ Options:
 - `--label` adds a label and can be repeated.
 - `--command` sets the command line the sample runs with.
 - `--show-submitter` puts your name on the job's public page.
-- `--share-sample` lets the server upload the sample to third-party services (it becomes
-  public there).
 - `--auto-children` queues every dropped executable as a child job.
 - `--parent ID` links the job to another job.
 - `--concurrency` sets how many uploads run at once.
+
+Every submitted sample is shared: the server uploads it to VirusTotal and Triage (the
+third-party services it uses) when they don't have it, and it becomes public there. Don't
+submit confidential files. `malbox submit` says so on stderr, once per run, naming the
+services the server reports in `GET /v1/config`. `--share-sample`, which used to opt a
+submission in, is deprecated and does nothing; the CLI no longer sends `share_sample`.
 
 How the upload works:
 
