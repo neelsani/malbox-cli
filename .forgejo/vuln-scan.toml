@@ -7,6 +7,11 @@
 dir = "."
 env = ".#malbox"
 
+# The binary, built, and its runtime closure checked with vulnix.
+[nix]
+system = "x86_64-linux"
+packages = ["malbox"]
+
 # An accepted finding: the advisory id or any alias, optionally one package,
 # a reason (required), and optionally a date it lapses on.
 #
