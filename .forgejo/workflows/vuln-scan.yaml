@@ -37,9 +37,19 @@ jobs:
     runs-on: nixos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # actions/cache archives with tar, which the nixos-latest image lacks
+      # (as it lacks sed: plain bash here), from the repository's nixpkgs.
+      - name: tar for actions/cache
+        shell: bash
+        run: |
+          for p in $(nix build --no-link --print-out-paths --inputs-from . \
+              nixpkgs#gnutar.out nixpkgs#gzip.out); do
+            echo "$p/bin" >> "$GITHUB_PATH"
+          done
       # vulnix's copy of the NVD (about 450 MB): restored, brought up to date
       # by vulnix, and saved under a new key, so a run doesn't download all
-      # of it.
+      # of it. The runner's cache proxy must be reachable from job containers
+      # (nxgit's modules/runner.nix); where it isn't, restore and save only warn.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/vulnix
