@@ -1,6 +1,7 @@
 # Dependabot-style alerts: known vulnerabilities in the dependencies the
 # repository declares (every lockfile osv-scanner reads; Go modules also
-# through govulncheck, which says whether the vulnerable code is reachable).
+# through govulncheck, which says whether the vulnerable code is reachable;
+# and the binary: built, and its runtime closure checked with vulnix).
 # They are kept in one issue labelled `security-scan`. Each run rewrites it in
 # place, comments only when a finding is new, closes it when nothing is left,
 # and reopens it when something comes back. Accepted findings, and the Nix
@@ -36,11 +37,19 @@ jobs:
     runs-on: nixos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # vulnix's copy of the NVD (about 450 MB): restored, brought up to date
+      # by vulnix, and saved under a new key, so a run doesn't download all
+      # of it.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/vulnix
+          key: vulnix-nvd-${{ github.run_id }}
+          restore-keys: vulnix-nvd-
       # The job token manages the issue. It is passed as VULN_SCAN_TOKEN, and
       # the scanner keeps it (and GITHUB_TOKEN) from the tools it runs.
       - name: scan, and update the issue
         shell: bash
         env:
           VULN_SCAN_TOKEN: ${{ github.token }}
-          SCANNER: git+https://git.neels.dev/neelsani/nxgit?rev=f3ade05de91ef0643f8fd62fb5e9d042f56881c9
+          SCANNER: git+https://git.neels.dev/neelsani/nxgit?rev=fff8709cd7e06350f8fb57e2d82409c3e43d3536
         run: nix run "$SCANNER#vuln-scan"
