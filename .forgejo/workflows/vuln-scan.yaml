@@ -1,0 +1,46 @@
+# Dependabot-style alerts: known vulnerabilities in the dependencies the
+# repository declares (every lockfile osv-scanner reads; Go modules also
+# through govulncheck, which says whether the vulnerable code is reachable).
+# They are kept in one issue labelled `security-scan`. Each run rewrites it in
+# place, comments only when a finding is new, closes it when nothing is left,
+# and reopens it when something comes back. Accepted findings, and the Nix
+# environment govulncheck uses for a Go module, go in .forgejo/vuln-scan.toml
+# (nxgit's packages/vuln-scan/vuln_scan.py describes the format).
+#
+# The scanner is nxgit's `vuln-scan` package, with its tools pinned by
+# nxgit's flake.lock; `rev` pins the nxgit commit (any commit reachable on
+# git.neels.dev: no `ref` needed).
+name: vuln-scan
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "go.mod"
+      - "go.sum"
+      # The repository's nixpkgs gives the Go toolchain govulncheck judges.
+      - "flake.lock"
+      - ".forgejo/vuln-scan.toml"
+      - ".forgejo/workflows/vuln-scan.yaml"
+
+# One run per repository; a newer one cancels the older.
+concurrency:
+  group: vuln-scan-${{ github.repository }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    runs-on: nixos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The job token manages the issue. It is passed as VULN_SCAN_TOKEN, and
+      # the scanner keeps it (and GITHUB_TOKEN) from the tools it runs.
+      - name: scan, and update the issue
+        shell: bash
+        env:
+          VULN_SCAN_TOKEN: ${{ github.token }}
+          SCANNER: git+https://git.neels.dev/neelsani/nxgit?rev=f3ade05de91ef0643f8fd62fb5e9d042f56881c9
+        run: nix run "$SCANNER#vuln-scan"
