@@ -1,0 +1,16 @@
+# vuln-scan (.forgejo/workflows/vuln-scan.yaml): how the Go module is
+# checked, and accepted findings. Format: nxgit's packages/vuln-scan.
+
+# govulncheck runs in the package's own build environment (`nix develop`),
+# so it judges the Go standard library the binary is built with.
+[[go]]
+dir = "."
+env = ".#malbox"
+
+# An accepted finding: the advisory id or any alias, optionally one package,
+# a reason (required), and optionally a date it lapses on.
+#
+# [[ignore]]
+# id = "GO-2026-0000"
+# reason = "..."
+# until = 2027-03-01
