@@ -25,7 +25,7 @@ const DefaultProfile = "windows-11-23h2"
 type specFlags struct {
 	profile, network, timeout, command, parent string
 	labels                                     []string
-	showSubmitter, shareSample, autoChildren   bool
+	showSubmitter, shareSample, autoChildren   bool // shareSample: the deprecated no-op
 }
 
 func (s *specFlags) add(cmd *cobra.Command, withDefaults bool) {
@@ -40,7 +40,10 @@ func (s *specFlags) add(cmd *cobra.Command, withDefaults bool) {
 	f.StringArrayVarP(&s.labels, "label", "l", nil, "a label for the job (repeatable)")
 	f.StringVar(&s.command, "command", "", "command line to run the sample with")
 	f.BoolVar(&s.showSubmitter, "show-submitter", false, "show your name on the job's public page")
-	f.BoolVar(&s.shareSample, "share-sample", false, "let the server upload the sample to third-party services (public there)")
+	// The server shares every submission's sample now; the flag stays,
+	// hidden, so scripts that pass it keep working (spec says so).
+	f.BoolVar(&s.shareSample, "share-sample", false, "no-op: every sample is shared")
+	_ = f.MarkHidden("share-sample")
 	f.BoolVar(&s.autoChildren, "auto-children", false, "queue every dropped executable as a child job")
 	f.StringVar(&s.parent, "parent", "", "link the job to a parent job id")
 }
@@ -48,8 +51,11 @@ func (s *specFlags) add(cmd *cobra.Command, withDefaults bool) {
 func (s *specFlags) spec(cmd *cobra.Command) (api.Spec, error) {
 	sp := api.Spec{
 		Profile: s.profile, Network: s.network, Command: s.command, Labels: s.labels,
-		ShowSubmitter: s.showSubmitter, ShareSample: s.shareSample, AutoAnalyzeChildren: s.autoChildren,
+		ShowSubmitter: s.showSubmitter, AutoAnalyzeChildren: s.autoChildren,
 		ParentJobID: s.parent,
+	}
+	if cmd.Flags().Changed("share-sample") {
+		fmt.Fprintln(cmd.ErrOrStderr(), "--share-sample is deprecated and does nothing: every submitted sample is shared")
 	}
 	switch s.network {
 	case "", "isolated", "simulated", "internet":
@@ -83,6 +89,41 @@ func (w *afterSubmit) add(cmd *cobra.Command) {
 	f.StringVar(&w.failOn, "fail-on", "", "with --wait/--follow: exit 3 if a verdict is at least malicious|suspicious")
 	f.StringVar(&w.waitTimeout, "wait-timeout", "1h", "with --wait: give up after this long")
 	f.StringVar(&w.interval, "interval", "5s", "with --wait: poll interval")
+}
+
+// uploaders are the intel providers the server uploads a sample to when
+// they don't know it (the backend's intel Submitters), with their names.
+var uploaders = map[string]string{"virustotal": "VirusTotal", "triage": "Triage", "unpacme": "UnpacMe"}
+
+// sharingNotice says once, on stderr, that the server shares submitted
+// samples, naming the services from GET /v1/config: nothing when none is
+// enabled, a general line when the config can't be read.
+func (a *app) sharingNotice(ctx context.Context, c *api.Client) {
+	cfg, _, err := c.Config(ctx)
+	if err != nil {
+		a.errf("note: submitted samples are shared with third-party services and are public there; don't upload confidential files")
+		return
+	}
+	var names []string
+	if cfg.Intel != nil && cfg.Intel.Enabled {
+		for _, p := range cfg.Intel.Providers {
+			if n, ok := uploaders[p]; ok {
+				names = append(names, n)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	a.errf("note: samples are shared publicly with %s; don't upload confidential files", andList(names))
+}
+
+// andList is "A", "A and B", "A, B and C".
+func andList(s []string) string {
+	if len(s) < 2 {
+		return strings.Join(s, "")
+	}
+	return strings.Join(s[:len(s)-1], ", ") + " and " + s[len(s)-1]
 }
 
 // finish prints the submitted jobs, or waits/follows them.
@@ -137,6 +178,10 @@ per Windows runnable inside (finalize-archive): at most 5 jobs, one of
 your daily bulk slots. The server tries --password first, then infected,
 malware, virus, password and no password.
 
+Every submitted sample is shared: the server uploads it to the third-party
+services it uses (VirusTotal, Triage) when they don't have it, and it is
+public there. Don't submit confidential files.
+
 Submitting needs an API key ('malbox login'). "-" reads file paths from
 stdin, one per line.`,
 		Example: `  malbox submit sample.exe
@@ -169,6 +214,7 @@ stdin, one per line.`,
 				return err
 			}
 			ctx := cmd.Context()
+			a.sharingNotice(ctx, c)
 			if archive {
 				return a.submitArchives(ctx, c, paths, password, spec, &w, rank)
 			}
