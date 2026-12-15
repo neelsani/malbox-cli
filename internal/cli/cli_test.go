@@ -789,3 +789,53 @@ func TestUsageExit(t *testing.T) {
 		}
 	}
 }
+
+// Every sample is shared now: submit says so once on stderr, never sends
+// share_sample, and --share-sample is a hidden, deprecated no-op.
+func TestSubmitSharingNotice(t *testing.T) {
+	f := fake.New()
+	defer f.Close()
+	a, _ := writeSample(t, "a.exe", 64)
+	b, _ := writeSample(t, "b.exe", 64)
+	r := run(t, f, opts{key: fake.Key}, "submit", a, b, "--json", "--share-sample")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.stderr)
+	}
+	const note = "note: samples are shared publicly with VirusTotal; don't upload confidential files"
+	if n := strings.Count(r.stderr, note); n != 1 {
+		t.Fatalf("notice %d times in stderr:\n%s", n, r.stderr)
+	}
+	if strings.Count(r.stderr, "--share-sample is deprecated and does nothing") != 1 {
+		t.Fatalf("no single deprecation line for --share-sample:\n%s", r.stderr)
+	}
+	if strings.Contains(r.stdout, "note:") || strings.Contains(r.stdout, "deprecated") {
+		t.Fatalf("notice on stdout:\n%s", r.stdout)
+	}
+	fin := f.Seen("api", "POST", "/v1/jobs/finalize")
+	if len(fin) != 2 {
+		t.Fatalf("%d finalizes", len(fin))
+	}
+	for _, req := range fin {
+		if strings.Contains(string(req.Body), "share_sample") {
+			t.Fatalf("finalize sent share_sample: %s", req.Body)
+		}
+	}
+
+	h := run(t, f, opts{}, "submit", "--help")
+	if strings.Contains(h.stdout+h.stderr, "share-sample") {
+		t.Fatalf("--share-sample still in the help:\n%s", h.stdout)
+	}
+}
+
+// A URL has no sample to share: no notice.
+func TestSubmitURLNoSharingNotice(t *testing.T) {
+	f := fake.New()
+	defer f.Close()
+	r := run(t, f, opts{key: fake.Key}, "submit", "url", "https://example.com/", "--json")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.stderr)
+	}
+	if strings.Contains(r.stderr, "shared") {
+		t.Fatalf("notice for a URL:\n%s", r.stderr)
+	}
+}

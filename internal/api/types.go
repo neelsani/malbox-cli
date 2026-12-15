@@ -37,6 +37,8 @@ type Job struct {
 	Submitter           *struct {
 		Name string `json:"name"`
 	} `json:"submitter,omitempty"`
+	// ShareSample: the server may upload the sample to third-party
+	// services (every job since sharing stopped being an opt-in).
 	ShareSample bool `json:"share_sample,omitempty"`
 }
 
@@ -327,7 +329,6 @@ type Spec struct {
 	AutoAnalyzeChildren bool     `json:"auto_analyze_children,omitempty"`
 	ParentJobID         string   `json:"parent_job_id,omitempty"`
 	ShowSubmitter       bool     `json:"show_submitter,omitempty"`
-	ShareSample         bool     `json:"share_sample,omitempty"`
 }
 
 // ArchiveResult is POST /v1/jobs/finalize-archive's answer.
